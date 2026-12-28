@@ -5,6 +5,7 @@
 #include <iterator>
 #include <algorithm>
 #include <vector>
+#include <stdexcept>
 #include <cstdio>  // std::remove
 
 // ---------------------------------------------------------------------------
@@ -63,6 +64,42 @@ void runTest(const std::string& testName, const std::string& content) {
     cleanupTest(testName); // Always clean up after passing
 }
 
+void testIncompleteArchives() {
+    const std::string name = "Incomplete";
+    const std::string input = name + "_input.txt";
+    const std::string archive = name + "_compressed.huf";
+    const std::string output = name + "_output.txt";
+    HuffmanCoder coder;
+    // Nine one-bit symbols require two bytes, with seven valid padding bits.
+    std::ofstream(input, std::ios::binary) << "ABABABABA";
+    coder.compress(input, archive);
+    std::ifstream in(archive, std::ios::binary);
+    const std::string complete((std::istreambuf_iterator<char>(in)), {});
+    in.close();
+    if (complete.size() != 30) throw std::runtime_error("unexpected archive size");
+
+    auto mustReject = [&](const std::string& bytes) {
+        std::ofstream(archive, std::ios::binary) << bytes;
+        try {
+            coder.decompress(archive, output);
+        } catch (const std::runtime_error&) {
+            return;
+        }
+        throw std::runtime_error("accepted incomplete or inconsistent archive");
+    };
+    for (size_t len = 0; len < complete.size(); ++len) {
+        mustReject(complete.substr(0, len));
+    }
+    std::string duplicate = complete;
+    duplicate[19] = duplicate[10];
+    mustReject(duplicate);
+    std::string wrongTotal = complete;
+    wrongTotal[0] ^= 1;
+    mustReject(wrongTotal);
+    cleanupTest(name);
+    std::cout << "[PASSED] Incomplete archives and inconsistent tables rejected.\n";
+}
+
 // ---------------------------------------------------------------------------
 //  Test suite
 // ---------------------------------------------------------------------------
@@ -79,6 +116,9 @@ int main() {
         // Edge case: single unique repeating character — no bitstream, fast-path decompression
         runTest("Single_Char",
                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA");
+
+        runTest("Padded_Final_Byte", "ABABABABA");
+        testIncompleteArchives();
 
         // Binary-like blob covering all 256 byte values — stress tests the full symbol table
         std::string binaryBlob;
