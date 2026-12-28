@@ -343,14 +343,14 @@ void HuffmanCoder::decompress(const std::string& inputFile, const std::string& o
 
     // Fast-path: single unique character — no bitstream was written
     if (root.left == -1 && root.right == -1) {
-        for (uint64_t i = 0; i < totalChars; ++i) {
-            outBuffer[outBufferPos++] = static_cast<char>(root.ch);
-            if (outBufferPos == OUT_BUFFER_SIZE) {
-                out.write(outBuffer.data(), OUT_BUFFER_SIZE);
-                outBufferPos = 0;
-            }
+        // Every block contains the same byte. Fill once and reuse the buffer.
+        const auto blockSize = static_cast<size_t>(std::min<uint64_t>(totalChars, OUT_BUFFER_SIZE));
+        std::fill_n(outBuffer.begin(), blockSize, static_cast<char>(root.ch));
+        while (totalChars >= OUT_BUFFER_SIZE) {
+            out.write(outBuffer.data(), OUT_BUFFER_SIZE);
+            totalChars -= OUT_BUFFER_SIZE;
         }
-        if (outBufferPos > 0) out.write(outBuffer.data(), static_cast<std::streamsize>(outBufferPos));
+        if (totalChars > 0) out.write(outBuffer.data(), static_cast<std::streamsize>(totalChars));
         return;
     }
 
