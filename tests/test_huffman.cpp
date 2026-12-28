@@ -2,6 +2,8 @@
 #include <iostream>
 #include <fstream>
 #include <string>
+#include <filesystem>
+#include <stdexcept>
 #include <iterator>
 #include <algorithm>
 #include <vector>
@@ -30,6 +32,34 @@ void cleanupTest(const std::string& testName) {
     std::remove((testName + "_input.txt").c_str());
     std::remove((testName + "_compressed.huf").c_str());
     std::remove((testName + "_output.txt").c_str());
+}
+
+void testAliasedPaths() {
+    const std::string name = "Aliased";
+    const std::string input = name + "_input.txt";
+    const std::string archive = name + "_compressed.huf";
+    const std::string copy = name + "_output.txt";
+    const std::string original = "keep this input intact";
+    HuffmanCoder coder;
+    std::ofstream(input, std::ios::binary) << original;
+    coder.compress(input, archive);
+    std::filesystem::copy_file(archive, copy, std::filesystem::copy_options::overwrite_existing);
+
+    auto mustReject = [](auto operation) {
+        try {
+            operation();
+        } catch (const std::runtime_error&) {
+            return;
+        }
+        throw std::runtime_error("input and output referred to the same file");
+    };
+    mustReject([&] { coder.compress(input, input); });
+    mustReject([&] { coder.decompress(archive, "./" + archive); });
+    if (!compareFiles(archive, copy)) throw std::runtime_error("archive was modified");
+    std::ofstream(copy, std::ios::binary) << original;
+    if (!compareFiles(input, copy)) throw std::runtime_error("source was modified");
+    cleanupTest(name);
+    std::cout << "[PASSED] Aliased paths preserve both source files.\n";
 }
 
 // ---------------------------------------------------------------------------
@@ -69,6 +99,8 @@ void runTest(const std::string& testName, const std::string& content) {
 
 int main() {
     try {
+        testAliasedPaths();
+
         // Standard text with varied character frequencies
         runTest("Standard_Text",
                 "Hello Huffman! This is a standard test file verifying variable length encodings.");
