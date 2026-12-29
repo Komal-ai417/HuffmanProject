@@ -1,6 +1,7 @@
 #include "HuffmanCoder.h"
 #include <iostream>
 #include <fstream>
+#include <filesystem>
 #include <algorithm>
 #include <stdexcept>
 #include <queue>
@@ -9,6 +10,15 @@
 //  BUFFERED BIT I/O
 // =============================================================================
 namespace {
+
+    void checkDistinctFiles(const std::string& input, const std::string& output) {
+        // equivalent also recognizes hard links and different spellings of a path.
+        std::error_code ec;
+        if (std::filesystem::equivalent(input, output, ec))
+            throw std::runtime_error("Input and output refer to the same file.");
+        if (ec && ec != std::errc::no_such_file_or_directory)
+            throw std::runtime_error("Cannot compare input and output files: " + ec.message());
+    }
 
     /// High-performance bit writer that batches bits into a 64-bit integer
     /// and flushes to a 64KB byte buffer — minimising syscall overhead and
@@ -222,6 +232,7 @@ void HuffmanCoder::compress(const std::string& inputFile, const std::string& out
     std::ifstream in(inputFile, std::ios::binary);
     if (!in.is_open())
         throw std::runtime_error("Could not open input file for compression: " + inputFile);
+    checkDistinctFiles(inputFile, outputFile);
 
     // --- Pass 1: Build frequency table ----------------------------------------
     // Fixed array O(1) lookup — replaces std::unordered_map entirely.
@@ -303,6 +314,7 @@ void HuffmanCoder::decompress(const std::string& inputFile, const std::string& o
     std::ifstream in(inputFile, std::ios::binary);
     if (!in.is_open())
         throw std::runtime_error("Could not open input file for decompression: " + inputFile);
+    checkDistinctFiles(inputFile, outputFile);
 
     // --- Read header ----------------------------------------------------------
     uint64_t totalChars = 0;
