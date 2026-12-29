@@ -159,6 +159,10 @@ int main() {
             binaryBlob += static_cast<char>(static_cast<unsigned char>(i % 256));
         runTest("Binary_Blob", binaryBlob);
 
+        // Check a full output block plus a partial final block, including high bytes.
+        runTest("Single_Full_Block", std::string(65536, '\0'));
+        runTest("Single_With_Remainder", std::string(2 * 65536 + 17, static_cast<char>(0xff)));
+
         // Highly compressible input — very skewed frequency distribution
         runTest("High_Entropy",
                 std::string(5000, 'A') + std::string(2000, 'B') + std::string(500, 'C') +
