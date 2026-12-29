@@ -134,6 +134,9 @@ namespace {
 
         /// Consumes n bits without reading them
         void consume(int n) {
+            // peek8 pads a short final byte for lookup only.
+            if (n > bitsInBuffer)
+                throw std::runtime_error("Incomplete Huffman bitstream.");
             bitsInBuffer -= n;
         }
 
@@ -318,23 +321,29 @@ void HuffmanCoder::decompress(const std::string& inputFile, const std::string& o
 
     // --- Read header ----------------------------------------------------------
     uint64_t totalChars = 0;
-    if (!in.read(reinterpret_cast<char*>(&totalChars), sizeof(totalChars))) {
-        std::ofstream out(outputFile, std::ios::binary); // Produce an empty output
-        return;
-    }
-
     uint16_t activeCount = 0;
-    in.read(reinterpret_cast<char*>(&activeCount), sizeof(activeCount));
+    if (!in.read(reinterpret_cast<char*>(&totalChars), sizeof(totalChars)) ||
+        !in.read(reinterpret_cast<char*>(&activeCount), sizeof(activeCount)))
+        throw std::runtime_error("Incomplete Huffman header.");
 
     std::array<uint64_t, 256> frequencies{};
-    frequencies.fill(0);
+    if (activeCount > frequencies.size())
+        throw std::runtime_error("Invalid Huffman symbol count.");
+
+    uint64_t remaining = totalChars;
     for (uint16_t i = 0; i < activeCount; ++i) {
         unsigned char ch = 0;
-        uint64_t freq    = 0;
-        in.read(reinterpret_cast<char*>(&ch),   sizeof(ch));
-        in.read(reinterpret_cast<char*>(&freq),  sizeof(freq));
+        uint64_t freq = 0;
+        if (!in.read(reinterpret_cast<char*>(&ch), sizeof(ch)) ||
+            !in.read(reinterpret_cast<char*>(&freq), sizeof(freq)))
+            throw std::runtime_error("Incomplete Huffman frequency table.");
+        if (freq == 0 || frequencies[ch] != 0 || freq > remaining)
+            throw std::runtime_error("Invalid Huffman frequency entry.");
         frequencies[ch] = freq;
+        remaining -= freq;
     }
+    if (remaining != 0)
+        throw std::runtime_error("Huffman frequencies do not match the original size.");
 
     std::ofstream out(outputFile, std::ios::binary);
     if (!out.is_open())
@@ -403,6 +412,7 @@ void HuffmanCoder::decompress(const std::string& inputFile, const std::string& o
         if (currentNode == rootIdx) {
             int peekVal = bitReader.peek8();
             const auto& entry = lut[static_cast<size_t>(peekVal)];
+            bitReader.consume(entry.bitsConsumed);
             
             if (entry.isLeaf) {
                 outBuffer[outBufferPos++] = static_cast<char>(entry.ch);
@@ -410,12 +420,10 @@ void HuffmanCoder::decompress(const std::string& inputFile, const std::string& o
                     out.write(outBuffer.data(), OUT_BUFFER_SIZE);
                     outBufferPos = 0;
                 }
-                bitReader.consume(entry.bitsConsumed);
                 ++decodedChars;
                 continue;
             } else {
                 currentNode = entry.nodeIndex;
-                bitReader.consume(8);
             }
         }
 
